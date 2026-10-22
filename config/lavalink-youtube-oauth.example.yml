@@ -1,0 +1,26 @@
+# Optional NODE configuration patch for confirmed YouTube login failures.
+# Merge with your existing application.yml, preserving password, port,
+# plugin dependencies, filters, and LavaSrc settings. Do not put this in .env.
+# Requires completing the Google device login shown in the NODE console.
+plugins:
+  youtube:
+    enabled: true
+    allowSearch: true
+    allowDirectVideoIds: true
+    allowDirectPlaylistIds: true
+    clients:
+      - MUSIC
+      - TV
+      - ANDROID_VR
+      - WEB
+      - MWEB
+      - WEBEMBEDDED
+    oauth:
+      enabled: true
+      # Leave refreshToken unset for the first device-login flow.
+      # After login, keep the refresh token privately in the node's config.
+      # refreshToken: "YOUR_NODE_ONLY_REFRESH_TOKEN"
+
+logging:
+  level:
+    dev.lavalink.youtube.http.YoutubeOauth2Handler: INFO

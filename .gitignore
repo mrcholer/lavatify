@@ -1,0 +1,11 @@
+node_modules/
+.ludicord/
+.env
+.env.*
+!.env.example
+dist/
+*.log
+.run/
+preview-*.png
+data/users.json
+data/users.json.*.tmp

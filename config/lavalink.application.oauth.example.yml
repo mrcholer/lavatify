@@ -1,0 +1,93 @@
+# Template for scripts/youtube-oauth.mjs. It writes a private ready-to-upload
+# .run/lavalink/application.yml after Google login. Do not upload placeholders.
+server:
+  port: 2333
+  address: 0.0.0.0
+lavalink:
+  plugins:
+    # Official snapshot: OAuth TV client fix (#233) and content-length recovery.
+    # 1.18.2 predates the fix; pin this published commit instead of floating main.
+    - dependency: "dev.lavalink.youtube:youtube-plugin:f45bbb7aebfcbc1c553769e04af6cd43afa8b7c3"
+      snapshot: true
+    - dependency: "com.github.topi314.lavasrc:lavasrc-plugin:4.8.3"
+      snapshot: false
+  server:
+    password: __LAVALINK_PASSWORD_JSON__
+    sources:
+      youtube: false
+      bandcamp: true
+      soundcloud: true
+      twitch: true
+      vimeo: true
+      nico: true
+      http: false
+      local: false
+    filters:
+      volume: true
+      equalizer: true
+      karaoke: true
+      timescale: true
+      tremolo: true
+      vibrato: true
+      distortion: true
+      rotation: true
+      channelMix: true
+      lowPass: true
+    nonAllocatingFrameBuffer: false
+    bufferDurationMs: 400
+    frameBufferDurationMs: 5000
+    opusEncodingQuality: 10
+    resamplingQuality: HIGH
+    trackStuckThresholdMs: 10000
+    useSeekGhosting: true
+    youtubePlaylistLoadLimit: 6
+    playerUpdateInterval: 5
+    youtubeSearchEnabled: true
+    soundcloudSearchEnabled: true
+    soundcloudFilterOutPreviewTracks: true
+    gc-warnings: true
+plugins:
+  youtube:
+    enabled: true
+    # Maintainer-hosted cipher service documented by youtube-source/yt-cipher.
+    # No OAuth/bot tokens are sent to it. Self-host for a production deployment.
+    remoteCipher:
+      url: "https://cipher.kikkia.dev/"
+      userAgent: "Lavatify"
+    allowSearch: true
+    allowDirectVideoIds: true
+    allowDirectPlaylistIds: true
+    clients:
+      - MUSIC
+      - TV
+      - ANDROID_VR
+      - WEB
+      - MWEB
+      - WEBEMBEDDED
+    oauth:
+      enabled: true
+      refreshToken: __YOUTUBE_REFRESH_TOKEN_JSON__
+      skipInitialization: true
+  lavasrc:
+    providers:
+      - 'ytsearch:"%ISRC%"'
+      - "ytsearch:%QUERY%"
+    sources:
+      spotify: false
+      youtube: false
+    spotify:
+      clientId: "${SPOTIFY_CLIENT_ID:}"
+      clientSecret: "${SPOTIFY_CLIENT_SECRET:}"
+      countryCode: "${SPOTIFY_COUNTRY_CODE:US}"
+      playlistLoadLimit: 6
+      albumLoadLimit: 6
+      preferPartnerApi: false
+logging:
+  level:
+    root: INFO
+    lavalink: INFO
+    dev.lavalink.youtube: INFO
+    dev.lavalink.youtube.http.YoutubeOauth2Handler: INFO
+    com.github.topi314.lavasrc: INFO
+  request:
+    enabled: false

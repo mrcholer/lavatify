@@ -1,0 +1,45 @@
+const assert=require('node:assert/strict');
+const {chromium}=require(process.env.LAVATIFY_PLAYWRIGHT_PATH||'@playwright/test');
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--disable-gpu']});
+ try{
+  const page=await browser.newPage({viewport:{width:1280,height:720}}),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:3217/#/home');
+  await page.addStyleTag({content:'ludicord-devtools{display:none!important}'});
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  assert.equal(await page.getByRole('combobox',{name:'Music catalogue'}).count(),0);
+  assert.equal(await page.getByRole('combobox',{name:'Catalogue region'}).count(),0);
+  const search=page.getByRole('textbox',{name:'Search songs, artists and albums'});
+  await search.fill('Alan Walker');
+  await page.getByRole('button',{name:'Alan Walker Artist',exact:true}).first().waitFor({timeout:30000});
+  await page.getByRole('button',{name:'Artists',exact:true}).click();
+  const before=await page.locator('.artist-card').count();
+  const more=page.getByRole('button',{name:'Load more artists',exact:true});
+  assert.ok(await more.count(),'artist search must expose additional pages');await more.click();
+  await page.waitForFunction(n=>document.querySelectorAll('.artist-card').length>n,before);
+  const after=await page.locator('.artist-card').count();
+  await page.getByRole('button',{name:'Alan Walker Artist',exact:true}).filter({hasText:'Apple Music'}).first().click();
+  const artistFilter=page.getByRole('textbox',{name:'Search this artist’s music'});
+  await artistFilter.waitFor({timeout:20000});
+  const filtered=page.waitForResponse(r=>r.url().includes('filter=Alone')&&r.ok());await artistFilter.fill('Alone');await filtered;
+  await page.getByRole('button',{name:'Alone',exact:true}).first().waitFor();
+  assert.equal(await artistFilter.evaluate(el=>document.activeElement===el),true);
+  const titles=await page.locator('.music-browser .track-title').allTextContents();assert.ok(titles.every(t=>/alone/i.test(t)));
+  await page.getByRole('button',{name:'Back to search',exact:true}).click();await search.fill('Daft Punk');
+  await page.getByRole('button',{name:'Daft Punk Artist',exact:true}).first().waitFor({timeout:20000});await page.getByRole('button',{name:'Daft Punk Artist',exact:true}).first().click();
+  await artistFilter.waitFor({timeout:20000});const releases=page.waitForResponse(r=>r.url().includes('filter=Discovery')&&r.ok());await artistFilter.fill('Discovery');await releases;
+  await page.getByRole('button',{name:'Discovery Album',exact:true}).first().click();
+  await page.getByRole('textbox',{name:'Search this album only'}).waitFor({timeout:20000});
+  assert.equal(await page.locator('.music-browser .track-row').count(),14);
+  await page.getByRole('textbox',{name:'Search this album only'}).fill('Harder');assert.equal(await page.locator('.music-browser .track-row').count(),1);
+  await page.getByRole('button',{name:'Play album',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.player-track strong')?.textContent==='One More Time');
+  await page.screenshot({path:'.run/global-discovery-desktop.png'});
+  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'.run/global-discovery-mobile.png'});
+  assert.equal(await page.evaluate(()=>document.querySelector('main').scrollWidth>document.querySelector('main').clientWidth),false);
+  const image=page.locator('.catalogue-hero img');await image.waitFor();await page.waitForFunction(()=>{const img=document.querySelector('.catalogue-hero img');return img?.complete&&img.naturalWidth>0});
+  await page.getByRole('button',{name:'Queue',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.track-row').length===13);
+  assert.equal(await page.locator('.track-row').count(),13);assert.equal(errors.length,0);
+  console.log(JSON.stringify({artistPages:[before,after],artistSongs:titles,albumTracks:14,queue:13,mobileOverflow:false,pageErrors:errors}));
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -1,0 +1,24 @@
+# Merge these sections into the NODE's application.yml; this is not the
+# Activity's .env file or a replacement for your full Lavalink configuration.
+# Verified against youtube-plugin 1.18.2, currently installed on the test node.
+lavalink:
+  server:
+    sources:
+      youtube: false
+
+plugins:
+  youtube:
+    enabled: true
+    allowSearch: true
+    allowDirectVideoIds: true
+    allowDirectPlaylistIds: true
+    clients:
+      - MUSIC
+      - ANDROID_VR
+      - WEB
+      - MWEB
+      - WEBEMBEDDED
+
+# A client list is the first configuration check, not a guarantee against
+# upstream login restrictions. For confirmed login/IP restrictions, follow
+# docs/node-playback.md and the plugin's documented authentication options.
