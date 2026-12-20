@@ -9,12 +9,12 @@ export interface MusicDetail extends MusicPage { artist?: Artist; album?: Album;
 export interface AlbumCollection { id: string; provider: 'deezer' | 'spotify' | 'apple'; title: string; artist: string; artwork?: string; sourceUrl: string; tracks: Track[]; kind?:'album'|'playlist'; completeness?:'complete'|'public-snapshot'; totalTracks?:number; notice?:string; }
 export interface UserProfile { liked: Track[]; albums: AlbumCollection[]; config: { volume: number; shuffle: boolean; repeat: boolean }; updatedAt: number; }
 export interface UserLibrary extends Omit<UserProfile, 'albums'> { albums: (Omit<AlbumCollection, 'tracks'> & { trackCount: number })[]; }
-export interface QueueItem { id: string; track: Track; requestedBy: string; }
+export interface QueueItem { priority?: boolean; id: string; track: Track; requestedBy: string; }
 export interface Listener { id: string; name: string; avatar: string | null; }
 export interface RoomSnapshot {
   mode: 'demo' | 'live'; name: string; dj: string | null; current: Track | null;
-  queue: QueueItem[]; listeners: Listener[]; playing: boolean; position: number;
-  updatedAt: number; votes: string[]; volume: number; repeat: boolean; shuffle: boolean;
+  queue: QueueItem[]; recent?: Track[]; listeners: Listener[]; playing: boolean; position: number;
+  updatedAt: number; votes: string[]; volume: number; muted?: boolean; repeat: boolean; shuffle: boolean;
   activity: string[]; backend: string; playbackStatus?: 'idle' | 'connecting' | 'loading' | 'playing' | 'paused' | 'error';
   bot?: {id:string;name:string;avatar:string} | null;
 }
@@ -30,8 +30,13 @@ export function formatTime(ms: number) { const s=Math.max(0,Math.floor(ms/1000))
 export function skipThreshold(listeners: number) { return Math.max(1,Math.ceil(listeners/2)); }
 export function roomKey(applicationId: string, guild: string, channel: string) { return `${applicationId}:${guild}:${channel}`; }
 export function advanceQueue(snapshot: RoomSnapshot) {
-  const i = snapshot.shuffle ? Math.floor(Math.random()*snapshot.queue.length) : 0;
+  const i = snapshot.shuffle && !snapshot.queue[0]?.priority ? Math.floor(Math.random()*snapshot.queue.length) : 0;
   snapshot.current = snapshot.queue.splice(i,1)[0]?.track ?? null;
   snapshot.position=0; snapshot.updatedAt=Date.now(); snapshot.votes=[];
   if (!snapshot.current) snapshot.playing=false;
+}
+
+// Only confirmed starts are recorded. Repeats move a track to the top.
+export function recordPlayed(state: RoomSnapshot, track: Track) {
+  state.recent = [track, ...(state.recent ?? []).filter(item => item.id !== track.id)].slice(0, 12);
 }

@@ -52,6 +52,14 @@ const { chromium } = require(process.env.LAVATIFY_PLAYWRIGHT_PATH || '@playwrigh
   assert.equal(await page.locator('.room-dialog').evaluate(el=>el.open),false);
   assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'Open room details');
   await page.locator('main').evaluate(el=>el.scrollTop=0);
+  await page.getByRole('button',{name:'Expand player',exact:true}).click();
+  const expanded=page.getByRole('dialog',{name:'Now playing'});
+  await expanded.waitFor();
+  const overflow=await expanded.evaluate(el=>[el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight]);
+  assert.deepEqual(overflow,[0,0],`expanded player overflows at ${width}x${height}`);
+  await page.keyboard.press('Escape');
+  await expanded.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'Expand player');
   if(width===1280||width===390||width===640)await page.screenshot({path:`preview-layout-${width}.png`});
   results.push({width,height,contentHeight:Math.round(initial.main.height),scroll:scrolled.position});
  }
