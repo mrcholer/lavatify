@@ -19,6 +19,11 @@ export function Artwork({ track, large = false, round = false }: { track: { id?:
     setRetrying(true);
     timer.current=setTimeout(()=>{timer.current=null;setAttempts(previous=>({...previous,[src]:attempt+1}));setRetrying(false)},[600,1800,0][attempt]);
   }
+  if (id && /^demo-[1-6]$/.test(id)) {
+    const tile = Number(id.slice(-1)) - 1;
+    return <div className={`artwork demo-cover ${large ? 'large' : ''}`} aria-hidden="true"
+      style={{ backgroundPosition: `${(tile % 3) * 50}% ${Math.floor(tile / 3) * 100}%` }} />;
+  }
   return <div className={`artwork ${large ? 'large' : ''} ${round ? 'round' : ''}`} style={{ '--art': track?.color || '#333' } as CSSProperties}>
     {src&&!retrying ? <img src={imageSrc} alt="" loading="lazy" onError={failed} /> : <Music2 aria-hidden="true" />}
   </div>;

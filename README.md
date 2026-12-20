@@ -1,28 +1,45 @@
 # Lavatify
 
-A shared music room for Discord, built with **Ludicord 4**, React, Discord.js and Lavalink. Browse songs, artists and albums while a bot plays music in your server voice channel.
+Listen together in a Discord voice channel. Lavatify gives everyone a shared queue, lets listeners request songs and vote to skip, and puts one DJ in charge of playback.
 
-## What it does
+[Try the local demo](#local-demo) · [Set up live voice](#configure) · [Ludicord showcase](https://ludicord.extra.codes/showcase/lavatify/)
 
-- Global music search with separate Songs, Artists and Albums filters.
-- Artist pages put songs first, search that artist's songs and releases, and load more results in pages. Album filters search only the selected album.
-- Song artwork served through the Activity's own origin for Discord compatibility.
-- A queue shared across Activity windows in the same voice channel.
-- Multiple bot accounts let separate voice channels in one server listen independently. Each room reserves an available bot; active rooms keep their bot, queue and controls.
-- Click a song to play now as DJ; use the plus button to queue it. Listeners can request tracks and vote to skip.
-- The first Activity listener becomes DJ. If that person leaves the Activity or voice channel, another connected listener takes over.
-- Pause, seek, repeat, shuffle and shared volume; loading and playback failures appear in the room.
-- Songs advance automatically when they finish. Recording failures are retried before skipping to the next request; automatic transitions try at most three unavailable queued songs, preserve the remaining queue, and stop on node/voice configuration errors. Repeat replays the current song; an empty queue stops playback.
-- Full-recording checks reject SoundCloud preview streams even when their metadata claims a full duration. Interrupted or frozen playback tries another matching recording from the last confirmed position.
-- Likes, imported albums/playlists, volume, shuffle and repeat saved per Discord account in `data/users.json`, synchronized across connected windows/devices.
-- Play a complete catalogue/imported album, append an album to the room queue, or start a queue with all your liked songs. Album filters do not restrict full-album playback.
-- Import public Spotify **albums and playlists**, plus Deezer / Apple Music albums. Inspect the songs before saving. Spotify playlist imports are explicitly labelled public snapshots: the embed may expose only part of a large playlist. Single-track links, shortened links and unreadable collections are rejected.
-- A viewport-sized dark UI: music content scrolls independently while a compact borderless player stays visible, with bottom navigation on phones. A transparent header spans above the sidebar and content panels and shows the assigned bot's avatar and Discord global name (or username), with a separate listener card. Header search opens the Search screen with the entered query and hides there to avoid a duplicate field. Room details use accessible People, Playback and Activity tabs; only the selected content scrolls, leaving the close button and tabs visible. Previews and unassigned bots are identified explicitly.
-- Discord safe-area spacing, keyboard focus states and reduced-motion support.
-- A dark layout with separate outlined panels, blue and purple accents, locally bundled Manrope typography, real featured-album discovery, a compact mobile player and useful empty-room actions. Artist pages use a wide artwork header, first-song playback and navigation to releases; displayed song/release counts describe loaded results. Discovery stays cached while switching views; used icons load individually to avoid thousands of development requests. Manrope's SIL Open Font License is included in `public/fonts/OFL-Manrope.txt`.
-- Discord's minimized/PiP view shows artwork, a two-line song title, artist, progress and DJ playback controls in a compact dark player. It adapts to small frames and safe insets, shows loading/error/paused states, and uses the full Activity's existing room connection.
+![Lavatify listening room with the current song, three upcoming requests and music discovery shortcuts](docs/images/listening-room.png)
 
-Deezer supplies catalogue metadata. Lavalink resolves matching full-length recordings through YouTube Music and SoundCloud. Matching uses authoritative performer credits, normalizes `with`/`feat.` credits, and distinguishes titles such as Alone and Alone, Pt. II. Streams, short previews, mismatched artists and unrequested covers/remixes are rejected. Catalogue visibility does not guarantee a source can stream a track.
+## Inside a room
+
+<img align="right" src="docs/images/mobile.png" width="195" alt="Mobile listening room with the player above the bottom navigation">
+
+- **Find music.** Press `/` to focus the top search field or open Search. Look up songs, artists and albums, or try Deep focus, Road trip and After hours in Discover.
+- **Request a song.** Use **+** to add a track. Open **Queue** to see its total runtime and filter by title, artist or requester. The original positions stay visible as you filter.
+- **Share control.** The first listener is the DJ. They can play, pause, seek, reorder, shuffle, repeat and set the room volume. Tap the listener count to vote to skip, check recent activity or see who has the controls. Another listener takes over when the DJ leaves.
+- **Keep your favorites.** Heart a song or import a public Spotify album or playlist, a Deezer album or an Apple Music album. Review the songs before saving. Spotify playlists may be partial and are marked as snapshots.
+- **Keep listening.** The player stays visible while you browse. The minimized Discord view shows the current song and progress, with playback controls for the DJ.
+
+<br clear="right">
+
+| Shared queue | Playback settings |
+| --- | --- |
+| [![Request order, track lengths and queue filter](docs/images/queue.png)](docs/images/queue.png) | [![Room volume, shuffle and repeat controls](docs/images/playback.png)](docs/images/playback.png) |
+
+These screenshots show the silent local demo. The interface uses bundled [Manrope](public/fonts/OFL-Manrope.txt) typography and original illustrated demo covers. In a live room, a Discord bot plays audio through Lavalink. Catalogue services provide metadata and artwork. A search result does not guarantee a playable recording.
+
+## Local demo
+
+Use Node.js 22 or later. From a fresh checkout, run these commands in a POSIX shell. They start a loopback-only development server with a temporary session key. No Discord account, bot token or Lavalink node is required.
+
+```sh
+npm ci
+LAVATIFY_MODE=demo \
+LUDICORD_DEV_FAKE_AUTH=true \
+LUDICORD_DISCORD_CLIENT_ID=local-demo \
+LUDICORD_SESSION_SECRET="$(node -p "require('node:crypto').randomBytes(32).toString('hex')")" \
+LUDICORD_DEV_GUILD_ID=100000000000000001 \
+LUDICORD_DEV_CHANNEL_ID=100000000000000002 \
+npm run dev -- --host 127.0.0.1 --port 3217
+```
+
+Open `http://127.0.0.1:3217/` and select **Play**. The timer and shared queue work without streaming audio. If the catalogues are unreachable, demo search uses six bundled sample tracks. Try searching for **Mira Sol**. Keep fake authentication local and stop the demo before configuring live voice.
 
 ## Configure
 
@@ -47,13 +64,15 @@ The Lavalink node must support current Discord voice connections and have YouTub
 ## Run in Discord
 
 ```sh
-npm install
+npm ci
 npm run build
 npm run start
+
+# In a second terminal
 cloudflared tunnel --url http://127.0.0.1:3216 --protocol http2 --no-autoupdate
 ```
 
-Put the generated hostname in `LAVATIFY_PUBLIC_HOST`, then rebuild with `npm run build` and restart Lavatify: the production build includes the allowed-host list. In the Discord developer portal, enable Activities and set the URL Mapping prefix to `/`, with the tunnel hostname as the target, without `https://`. Reopen the Activity after changing the mapping. Quick Tunnel addresses change when the tunnel restarts.
+Keep the tunnel running while you configure Discord. Restrict `server.allowedHosts` in `ludicord.config.mjs` to your production and tunnel hostnames before public deployment. Rebuild and restart after changing the configuration. In the Discord developer portal, enable Activities and set the URL Mapping prefix to `/`, with the tunnel hostname as the target, without `https://`. Reopen the Activity after changing the mapping. Quick Tunnel addresses change when the tunnel restarts.
 
 Production serves the bundled client, which avoids thousands of development module requests over the tunnel. The bot starts with the server and joins voice when an authenticated participant opens the room. One bot can occupy only one voice channel per server at a time.
 
@@ -73,8 +92,6 @@ When the last human leaves voice, the room clears playback and releases its bot 
 
 With the Activity stopped, `npm run check:bot` checks every configured bot's Gateway and Lavalink connection. Tests also simulate simultaneous rooms, duplicate joins, unavailable bots, pool exhaustion, release races and isolated playback/queue events. Real simultaneous audio testing needs at least two invited, configured bots and users in two accessible voice channels.
 
-For a local UI preview, set `LAVATIFY_MODE=demo` and `LUDICORD_DEV_FAKE_AUTH=true`, supply local guild/channel IDs, and run `npm run dev`. Demo playback is silent and explicitly marked in the UI.
-
 ## Verification
 
 ```sh
@@ -83,6 +100,8 @@ npm run typecheck
 npx ludicord routes
 npx ludicord lint
 npm run build
+
+# Only with live credentials and the Activity stopped
 npm run check:bot
 ```
 
@@ -98,7 +117,9 @@ For playback that stops at about 25 seconds or a YouTube login-required error, s
 
 `scripts/youtube-oauth.mjs` provides `begin`/`poll` commands for the plugin's Google device login. After you authorize in your browser, it saves the refresh token and generates the complete node configuration privately under `.run/`; see [the OAuth instructions](docs/node-playback.md#capture-the-token-locally-and-generate-the-complete-node-configuration).
 
-`scripts/check-ui.cjs` exercises artist → album browsing, album-only filtering, artwork and song selection at desktop/mobile sizes against a local preview on port 3217. It requires Playwright; `LAVATIFY_PLAYWRIGHT_PATH` can point to an existing installation.
+With a fresh local demo running and Playwright available, run `node scripts/check-room.cjs` to exercise the search shortcut, sample tracks, request ordering, queue filtering, playback and dialog focus. Run `node scripts/check-layout.cjs --offline` for the ten-viewport check with a fixed sample list. Set `LAVATIFY_PLAYWRIGHT_PATH` to the absolute path of an existing Playwright package if needed.
+
+`scripts/check-ui.cjs` exercises artist → album browsing, album-only filtering, artwork and song selection at desktop/mobile sizes against a local preview on port 3217. It needs access to the online catalogues.
 
 `scripts/check-layout.cjs` checks ten desktop, compact and mobile viewports for scrolling, player overlap, reachable search, room dialog bounds, keyboard focus, and simulated Discord safe areas. Run it against the same isolated demo preview so UI checks do not alter a live room.
 
