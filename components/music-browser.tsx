@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronRight, LoaderCircle, Search, Play, Plus, X } from '../lib/icons';
 import { catalogueNames, type Album, type Artist, type MusicDetail, type MusicResults, type Track } from '../lib/music';
+import { demoMatches } from '../lib/discovery';
 import { Artwork } from './artwork';
 import { ArtistHero } from './artist-hero';
 
 type Selection = { kind: 'artist' | 'album'; id: string };
-type Props = { initialQuery?: string; initialSelection?: Selection | null; row: (track: Track, index: number) => React.ReactNode; onNavigate?: () => void; onAlbum?: (id:string,play:boolean)=>void; onPlayTrack?: (track:Track)=>void; onSaveAlbum?: (id:string)=>Promise<boolean>; savedAlbumUrls?:string[]; canPlay?:boolean; disabled?:boolean };
+type Props = { demo: boolean; initialQuery?: string; initialSelection?: Selection | null; row: (track: Track, index: number) => React.ReactNode; onNavigate?: () => void; onAlbum?: (id:string,play:boolean)=>void; onPlayTrack?: (track:Track)=>void; onSaveAlbum?: (id:string)=>Promise<boolean>; savedAlbumUrls?:string[]; canPlay?:boolean; disabled?:boolean };
 const empty: MusicResults = { tracks: [], artists: [], albums: [] };
 const merge = <T extends {id:string}>(previous:T[], next:T[]) => [...new Map([...previous,...next].map(item=>[item.id,item])).values()];
-export function MusicBrowser({ initialQuery = '', initialSelection = null, row, onNavigate, onAlbum, onPlayTrack, onSaveAlbum, savedAlbumUrls=[], canPlay=false, disabled=false }: Props) {
+export function MusicBrowser({ demo, initialQuery = '', initialSelection = null, row, onNavigate, onAlbum, onPlayTrack, onSaveAlbum, savedAlbumUrls=[], canPlay=false, disabled=false }: Props) {
   const [query, setQuery] = useState(initialQuery), [result, setResult] = useState<MusicResults>(empty);
   const [tab, setTab] = useState<'all' | 'songs' | 'artists' | 'albums'>('all');
   const [history, setHistory] = useState<Selection[]>(initialSelection ? [initialSelection] : []), [detail, setDetail] = useState<MusicDetail | null>(null);
@@ -29,14 +30,27 @@ export function MusicBrowser({ initialQuery = '', initialSelection = null, row, 
       const params = new URLSearchParams(kind&&id?{kind,id,...(kind==='artist'?{filter:artistFilter}:{})}:{q:query});
       // Ignore stale responses instead of aborting a response while the framework
       // pipes it. Debounce and server caching keep catalogue requests inexpensive.
+      const showSamples = () => setResult({
+        ...empty, tracks: demoMatches(query), sources: [],
+        notice: 'Online catalogues are unavailable. Searching the silent demo collection.',
+      });
       void fetch(`/api/search?${params}`).then(async response => {
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Music search is unavailable.');
-        if (active) { if (kind) setDetail(data); else setResult(data); }
-      }).catch(e => { if (active) setError(e instanceof Error ? e.message : 'Music search is unavailable.'); }).finally(() => { if (active) setLoading(false); });
+        if (!response.ok) {
+          if (response.status === 503 && active && demo && !kind) return showSamples();
+          throw new Error(data.error || 'Music search is unavailable.');
+        }
+        if (active) { if (kind) setDetail(data);
+          else if (demo && data.unavailableSources?.length && !data.tracks.length && !data.albums.length && !data.artists.length) showSamples();
+          else setResult(data); }
+      }).catch(e => {
+        if (!active) return;
+        if (demo && !kind && e instanceof TypeError) showSamples();
+        else setError(e instanceof Error ? e.message : 'Music search is unavailable.');
+      }).finally(() => { if (active) setLoading(false); });
     }, kind && !artistFilter ? 0 : 350);
     return () => { active = false; generation.current=requestGeneration+1; clearTimeout(timer); };
-  }, [query, kind, id, artistFilter]);
+  }, [query, kind, id, artistFilter, demo]);
   async function loadMore(section:'songs'|'artists'|'albums') {
     const current=selected?detail:result, cursor=section==='songs'?current?.nextTracksOffset:section==='artists'?current?.nextArtistsOffset:current?.nextAlbumsOffset;
     if(cursor===undefined||loadingMore||loading)return;
@@ -92,11 +106,11 @@ export function MusicBrowser({ initialQuery = '', initialSelection = null, row, 
     </> : <>
       {!query&&tab==='all'&&<section className="search-suggestions" aria-labelledby="search-suggestions-title"><h2 id="search-suggestions-title">Find your sound</h2><div>{[{label:'Lofi & focus',query:'Lofi Girl'},{label:'Pop',query:'pop'},{label:'Hip-hop',query:'hip hop'},{label:'Jazz',query:'jazz'},{label:'Electronic',query:'electronic'},{label:'Arabic',query:'arabic'}].map(pick=><button key={pick.query} onClick={()=>searchFor(pick.query)}>{pick.label}<ChevronRight aria-hidden="true"/></button>)}</div></section>}
       {(tab==='all'||tab==='albums')&&featured.length>0&&<><div className="section-heading"><h2>Featured albums</h2><span>{featured.length} albums</span></div><div className="catalogue-grid featured-albums">{featured.map(card)}</div></>}
-      {(tab === 'all' || tab === 'songs') && result.tracks.length > 0 && <><div className="section-heading"><h2>{query ? 'Songs' : 'Popular right now'}</h2><span>{result.tracks.length} songs loaded</span></div>{result.tracks.slice(0, tab === 'all' ? 8 : undefined).map((t,i)=>row(t,i))}{tab === 'all' && result.tracks.length > 8 && <button className="browse-back" onClick={() => setTab('songs')}>Show all songs <ChevronRight /></button>}{tab==='songs'&&result.nextTracksOffset!==undefined&&<button className="browse-back" disabled={loadingMore} onClick={()=>void loadMore('songs')}>{loadingMore?'Loading…':'Load more songs'}<ChevronRight/></button>}</>}
+      {(tab === 'all' || tab === 'songs') && result.tracks.length > 0 && <><div className="section-heading"><h2>{result.sources?.length === 0 ? 'Demo songs' : query ? 'Songs' : 'Popular right now'}</h2><span>{result.tracks.length} songs loaded</span></div>{result.tracks.slice(0, tab === 'all' ? 8 : undefined).map((t,i)=>row(t,i))}{tab === 'all' && result.tracks.length > 8 && <button className="browse-back" onClick={() => setTab('songs')}>Show all songs <ChevronRight /></button>}{tab==='songs'&&result.nextTracksOffset!==undefined&&<button className="browse-back" disabled={loadingMore} onClick={()=>void loadMore('songs')}>{loadingMore?'Loading…':'Load more songs'}<ChevronRight/></button>}</>}
       {(tab === 'all' || tab === 'artists') && result.artists.length > 0 && <><div className="section-heading"><h2>Artists</h2>{tab === 'all' && <button onClick={() => setTab('artists')}>Show all <ChevronRight /></button>}</div><div className="catalogue-grid">{result.artists.slice(0, tab === 'all' ? 4 : undefined).map(card)}</div>{tab==='artists'&&result.nextArtistsOffset!==undefined&&<button className="browse-back" disabled={loadingMore} onClick={()=>void loadMore('artists')}>{loadingMore?'Loading…':'Load more artists'}<ChevronRight/></button>}</>}
       {(tab === 'all' || tab === 'albums') && regularAlbums.length > 0 && <><div className="section-heading"><h2>Albums</h2>{tab==='all'&&<button onClick={()=>setTab('albums')}>Show all <ChevronRight/></button>}</div><div className="catalogue-grid">{regularAlbums.slice(0,tab==='all'?8:undefined).map(card)}</div>{tab==='albums'&&result.nextAlbumsOffset!==undefined&&<button className="browse-back" disabled={loadingMore} onClick={()=>void loadMore('albums')}>{loadingMore?'Loading…':'Load more albums'}<ChevronRight/></button>}</>}
       {!((tab === 'all' && (result.tracks.length || result.artists.length || result.albums.length || featured.length)) || (tab === 'songs' && result.tracks.length) || (tab === 'artists' && result.artists.length) || (tab === 'albums' && (result.albums.length || featured.length))) && <div className="empty-state"><Search /><h2>No {tab === 'all' ? 'music' : tab} found</h2><p>Try another song, artist or album name.</p></div>}
-      <p className="catalogue-credit">Music metadata from {(result.sources||['deezer','apple']).map(s=>catalogueNames[s]).join(' and ')}. Audio availability depends on the connected music sources.</p>
+      {result.sources?.length !== 0 && <p className="catalogue-credit">Music metadata from {(result.sources||['deezer','apple']).map(s=>catalogueNames[s]).join(' and ')}. Audio availability depends on the connected music sources.</p>}
     </>}
     {pageError&&<p className="muted" role="alert">{pageError} Your loaded results are still available; try loading more again.</p>}
     {page?.notice&&!loading&&<p className="catalogue-credit">{page.notice}</p>}

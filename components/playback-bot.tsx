@@ -3,9 +3,9 @@ import { Headphones } from '../lib/icons';
 
 export function PlaybackBot({ room, connected }: { room: RoomSnapshot | null; connected: boolean }) {
   const bot = room?.mode === 'live' ? room.bot : null;
-  const name = !room ? 'Music bot' : room.mode === 'demo' ? 'Local preview' : bot?.name || 'No bot assigned';
+  const name = !room ? 'Music bot' : room.mode === 'demo' ? 'Local demo' : bot?.name || 'No bot assigned';
   const status = !room ? 'Waiting for room'
-    : room.mode === 'demo' ? 'No voice bot'
+    : room.mode === 'demo' ? connected ? 'No audio' : 'Reconnecting'
     : !connected ? 'Reconnecting to room'
     : room.playbackStatus === 'error' ? 'Playback needs attention'
     : !bot ? (room.playbackStatus === 'connecting' ? 'Connecting to voice…' : 'Joins when music starts')

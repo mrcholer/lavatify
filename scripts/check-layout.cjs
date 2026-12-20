@@ -4,11 +4,23 @@ const { chromium } = require(process.env.LAVATIFY_PLAYWRIGHT_PATH || '@playwrigh
  const browser = await chromium.launch({headless:true,args:['--disable-gpu']});
  const page = await browser.newPage({viewport:{width:1280,height:720}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ // Layout checks need a scrollable list even without access to music providers.
+ const offline = process.argv.includes('--offline');
+ if (offline) {
+  const tracks = Array.from({length: 24}, (_, i) => ({
+   id: 'layout-' + i, title: 'Layout sample ' + i, artist: 'Sample artist', duration: 200000, color: '#685796'
+  }));
+  await page.route('**/api/search*', route => route.fulfill({json:{tracks, artists:[], albums:[]}}));
+ }
  await page.goto('http://127.0.0.1:3217/');
  await page.addStyleTag({content:'ludicord-devtools{display:none!important}'});
  await page.getByRole('button',{name:'Search',exact:true}).click();
- await page.getByRole('textbox',{name:'Search songs, artists and albums'}).fill('Daft Punk');
- await page.getByRole('button',{name:'Daft Punk Artist',exact:true}).first().waitFor({timeout:30000});
+ if (offline) {
+  await page.getByRole('button', {name:'Layout sample 0', exact:true}).waitFor();
+ } else {
+  await page.getByRole('textbox',{name:'Search songs, artists and albums'}).fill('Daft Punk');
+  await page.getByRole('button',{name:'Daft Punk Artist',exact:true}).first().waitFor({timeout:30000});
+ }
  const sizes=[[1440,900],[1280,720],[1024,576],[800,600],[640,360],[560,315],[390,844],[360,640],[320,568],[844,390]];
  const results=[];
  for (const [width,height] of sizes) {
