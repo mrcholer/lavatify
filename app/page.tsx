@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { EmbedOutlet, LudicordActivity } from "ludicord";
 import "./globals.css";
 import "./player.css";
+import "./streaming.css";
 
 export default function Pages() {
   useEffect(() => {

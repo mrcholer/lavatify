@@ -129,20 +129,3 @@
   .full-player .timeline { margin: 3px 0; }
   .full-tools { margin-top: 4px; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .room-hero.playing::before {
-    content: ''; position: absolute; inset: 20px 0; pointer-events: none;
-    background: radial-gradient(circle at 48% 50%, #ffffda 1px, transparent 2px),
-                radial-gradient(circle at 66% 20%, #ffc785 1.5px, transparent 3px),
-                radial-gradient(circle at 77% 65%, #fffbd6 1px, transparent 2px),
-                radial-gradient(circle at 89% 38%, #ffd181 1px, transparent 3px),
-                radial-gradient(circle at 58% 88%, #fffde2 1px, transparent 2px),
-                radial-gradient(circle at 38% 36%, #ffd181 1px, transparent 2px);
-    animation: fireflies 5s alternate ease-in-out infinite;
-  }
-}
-@keyframes fireflies {
-  from { transform: translate(-3px,12px); opacity: .1; }
-  60% { opacity: .9; }
-  to { transform: translate(6px,-14px); opacity: .4; }
-}

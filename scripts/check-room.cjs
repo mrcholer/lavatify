@@ -10,7 +10,11 @@ const { chromium } = require(process.env.LAVATIFY_PLAYWRIGHT_PATH || '@playwrigh
     page.on('pageerror', e => errors.push(e.message));
     const button = name => page.getByRole('button', { name, exact: true });
     const rows = page.locator('.room-queue .queue-track-row');
-    await page.route('**/api/search*', route => route.fulfill({ status: 503, json: { error: 'Offline' } }));
+    const requests = [];
+    await page.route('**/api/search*', route => {
+      requests.push(new URL(route.request().url()).searchParams.get('q'));
+      return route.fulfill({ status: 503, json: { error: 'Offline' } });
+    });
     await page.goto('http://127.0.0.1:3217/');
     await page.getByText('Local demo', { exact: true }).waitFor();
     await page.locator('.room-hero').waitFor();
@@ -23,6 +27,27 @@ const { chromium } = require(process.env.LAVATIFY_PLAYWRIGHT_PATH || '@playwrigh
     await page.keyboard.press('Enter');
     await page.getByText('Demo songs', { exact: true }).waitFor();
     assert.equal(await page.locator('.music-browser .track-row').count(), 2);
+    const search = page.locator('#music-search');
+    await button('Artists').click();
+    await search.fill('Mria Sol');
+    assert.equal(await button('Artists').getAttribute('aria-pressed'), 'true');
+    await button('All').click();
+    await page.locator('.search-correction button').click();
+    assert.equal(await search.inputValue(), 'Mira Sol');
+    await button('Play top result Night windows').waitFor();
+    await page.keyboard.press('Control+k');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Play top result Night windows');
+    await button('Liked').click();
+    await search.fill('private query');
+    await page.getByText('No liked songs match this search.').waitFor();
+    await page.waitForTimeout(350); // Longer than the catalogue debounce.
+    assert.equal(requests.includes('private query'), false);
+    await search.press('Escape');
+    assert.equal(await search.inputValue(), '');
+    assert.equal(await page.locator('.recent-terms > div:last-child button').count(), 1);
+    await button('Clear history').click();
+    await page.locator('.recent-terms').waitFor({ state: 'hidden' });
     await button('Listening room').click();
     await page.getByRole('button', { name: /Road trip/ }).click();
     await button('Add Take the long way to queue').click();
@@ -131,6 +156,15 @@ const { chromium } = require(process.env.LAVATIFY_PLAYWRIGHT_PATH || '@playwrigh
     await swipe(rows.first().locator('.drag-handle'),60);
     await first.filter({hasText:expected}).waitFor();
     await page.locator('.player').getByRole('button',{name:'Pause',exact:true}).click();
+    // Playing an existing request from search should consume that entry exactly once.
+    await button('Search').click();
+    await search.fill('Night windows');
+    await button('Play top result Night windows').click();
+    await button('Pause top result Night windows').click();
+    await button('Play top result Night windows').waitFor();
+    await button('Queue').click();
+    assert.equal(await rows.count(), 3);
+    assert.equal(await button('Remove Night windows').count(), 0);
     assert.deepEqual(errors, []);
     console.log('Demo search, ordering, undo, duplicates, recent requests, theme, volume, playback, focus, touch and reduced motion passed.');
   } finally {

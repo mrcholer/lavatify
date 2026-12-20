@@ -4,13 +4,13 @@ Listen together in a Discord voice channel. Lavatify gives everyone a shared que
 
 [Try the local demo](#local-demo) · [Set up live voice](#configure) · [Ludicord showcase](https://ludicord.extra.codes/showcase/lavatify/)
 
-![Lavatify listening room with the current song, three upcoming requests and music discovery shortcuts](docs/images/listening-room.png)
+![Lavatify listening room with quick picks, mixes, the current song and three upcoming requests](docs/images/listening-room.png)
 
 ## Inside a room
 
 <img align="right" src="docs/images/mobile.png" width="195" alt="Mobile listening room with the player above the bottom navigation">
 
-- **Find music.** Press `/` to focus the top search field or open Search. Look up songs, artists and albums, or try Deep focus, Road trip and After hours in Discover.
+- **Start on Home.** Pick a song from the room’s recent plays, your likes or the queue. Browse six mixes by mood, from Deep focus to Club lights. Each opens a search you can refine.
 - **Request a song.** Use **+** to add a track. Open **Queue** to see its total runtime and filter by title, artist or requester. If the song is already playing or queued, choose **Add anyway** to request another copy. **Recently played** lets you bring a song back without searching again.
 - **Share control.** The first listener is the DJ. They can play, pause, seek, reorder, shuffle, repeat and set the room volume. Tap the listener count to vote to skip, check recent activity or see who has the controls. Another listener takes over when the DJ leaves.
 - **Keep your favorites.** Heart a song or import a public Spotify album or playlist, a Deezer album or an Apple Music album. Review the songs before saving. Spotify playlists may be partial and are marked as snapshots.
@@ -18,11 +18,21 @@ Listen together in a Discord voice channel. Lavatify gives everyone a shared que
 
 <br clear="right">
 
+## Search
+
+![Search with filters for songs, artists, albums and likes, six mixes and sample songs](docs/images/search.png)
+
+Press `/`, `Ctrl+K` or `⌘K` to focus search. Results update as you type. Press **↓** to focus the top result and **Esc** in the field to clear it. Keep a filter selected while refining your query. **Liked** searches your own songs locally.
+
+- Try **windows mira** to match a song and artist together. Room and library matches appear while the catalogues load. Search ignores accents, ranks exact matches first and suggests a correction for small typos such as **Mria Sol**.
+- Select a song to play it as DJ or request it as a listener. If the song is in the queue, the DJ plays that request directly.
+- Lavatify remembers up to eight recent searches per Discord account in this browser. Open **Search** with an empty field and choose **Clear history** to remove them.
+
 ## Now playing
 
 ![Expanded player with illustrated cover art, a vinyl record, timeline and DJ controls](docs/images/expanded-player.png)
 
-**Artwork** picks a color from the current cover. For a fixed theme, choose **Midnight**, **Sunset**, **Aurora** or **Ocean**. Your choice stays on this device. Turn on reduced motion in your system settings to keep the record and meter still.
+The default **Classic** theme uses green controls. **Artwork** picks a color from the current cover. Other fixed themes include **Midnight**, **Sunset**, **Aurora** or **Ocean**. Your choice stays on this device. Turn on reduced motion in your system settings to keep the record and meter still.
 
 The DJ can use Space to play or pause when focus is outside an interactive control. Hover over the timeline to preview a timestamp. **Mute room** silences playback for everyone and keeps the saved volume for later.
 

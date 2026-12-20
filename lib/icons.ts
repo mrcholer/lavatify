@@ -33,3 +33,8 @@ export { default as History } from 'lucide-react/dist/esm/icons/history.mjs';
 export { default as ListStart } from 'lucide-react/dist/esm/icons/list-start.mjs';
 export { default as Palette } from 'lucide-react/dist/esm/icons/palette.mjs';
 export { default as VolumeX } from 'lucide-react/dist/esm/icons/volume-x.mjs';
+export { default as House } from 'lucide-react/dist/esm/icons/house.mjs';
+export { default as Library } from 'lucide-react/dist/esm/icons/library.mjs';
+export { default as Pin } from 'lucide-react/dist/esm/icons/pin.mjs';
+export { default as AudioLines } from 'lucide-react/dist/esm/icons/audio-lines.mjs';
+export { default as ChevronLeft } from 'lucide-react/dist/esm/icons/chevron-left.mjs';

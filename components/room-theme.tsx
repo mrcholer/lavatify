@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { Palette } from '../lib/icons';
 import type { Track } from '../lib/music';
 
-const themes = { Artwork: '', Midnight: '#c2a4ff', Sunset: '#ffae91', Aurora: '#72e8c2', Ocean: '#86d0ff' };
+const themes = { Classic: '#1ed760', Artwork: '', Midnight: '#c2a4ff', Sunset: '#ffae91', Aurora: '#72e8c2', Ocean: '#86d0ff' };
 export type Theme = keyof typeof themes;
 const key = 'lavatify:appearance';
 
@@ -11,7 +11,7 @@ function preferredTheme(): Theme {
     const saved = localStorage.getItem(key);
     if (saved && Object.hasOwn(themes, saved)) return saved as Theme;
   } catch { /* Storage may be unavailable in embedded contexts. */ }
-  return 'Artwork';
+  return 'Classic';
 }
 
 // Find a colorful midtone in the artwork, then normalize its lightness for dark UI.
