@@ -14,7 +14,7 @@
   "dependencies": {
     "discord.js": "^14.27.0",
     "lucide-react": "^1.52.0",
-    "ludicord": "^4.2.1",
+    "ludicord": "^4.2.5",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "shoukaku": "^4.3.0",

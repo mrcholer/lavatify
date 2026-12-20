@@ -99,3 +99,169 @@ test('saved playlist playback preserves repeated songs, uses unique queue entrie
  await s.action(a,{type:'addAlbum',albumId:playlist.id});assert.equal(new Set(r.state.queue.map(q=>q.id)).size,5);
  await s.action(a,{type:'next'});assert.equal(r.state.current?.id,songs[1].id);await s.action(a,{type:'next'});assert.equal(r.state.current?.id,songs[0].id);
 });
+
+test('moving a request uses stable IDs, checks both ends, and requires the DJ', async()=>{
+  const s=new RoomService(accountStore()), a=client('a'), b=client('b');
+  await s.connect(a);
+  await s.connect(b);
+  const {queue}=s.get(a.ludicord).state;
+  const [first,second,third]=queue;
+  const move={type:'move',id:first.id,targetId:third.id};
+  for(const type of ['move','playNext','playQueued','remove','undoRemove','mute']){
+    await assert.rejects(s.action(b,{...move,type}),/DJ/);
+  }
+  await assert.rejects(s.action(a,{...move,targetId:'gone'}),/destination/);
+  await assert.rejects(s.action(a,{...move,id:'gone'}),/no longer/);
+  assert.deepEqual(queue,[first,second,third]);
+  await s.action(a,move);
+  assert.deepEqual(queue,[second,third,first]);
+  await s.action(a,{...move,targetId:second.id});
+  assert.deepEqual(queue,[first,second,third]);
+});
+
+test('Play Next overrides both repeat and shuffle once, including natural completion',async()=>{
+  const s=new RoomService(accountStore()), a=client('a');
+  await s.connect(a);
+  const {state}=s.get(a.ludicord);
+  const [first,second,third]=state.queue;
+  state.repeat=true;
+  state.shuffle=true;
+  await s.action(a,{type:'playNext',id:third.id});
+  await s.action(a,{type:'playNext',id:second.id});
+  assert.deepEqual(state.queue,[second,third,first]);
+  assert.equal(second.priority,true);
+  assert.equal(third.priority,undefined);
+  await s.action(a,{type:'play'});
+  state.position=state.current!.duration;
+  s.tick();
+  assert.equal(state.current,second.track);
+  assert.deepEqual(state.queue,[third,first]);
+  state.position=state.current!.duration;
+  s.tick();
+  assert.equal(state.current,second.track);
+  assert.equal(state.shuffle,true);
+  await s.action(a,{type:'playNext',id:first.id});
+  await s.action(a,{type:'up',id:third.id});
+  assert.equal(first.priority,undefined);
+});
+
+test('playing a queued duplicate consumes exactly one request and rejects stale clicks',async()=>{
+  const s=new RoomService(accountStore()), a=client('a'), b=client('b');
+  await s.connect(a);
+  await s.connect(b);
+  const {state}=s.get(a.ludicord);
+  const first=state.queue[0];
+  await s.action(b,{type:'add',trackId:first.track.id});
+  const duplicate=state.queue.at(-1)!;
+  const command={type:'playQueued',id:duplicate.id,trackId:'demo-6'};
+  const result=await Promise.allSettled([s.action(a,command),s.action(a,command)]);
+  assert.deepEqual(result.map(r=>r.status),['fulfilled','rejected']);
+  assert.equal(state.current?.id,first.track.id);
+  assert.equal(state.queue[0],first);
+  assert.equal(state.queue.length,3);
+  assert.equal(state.queue.includes(duplicate),false);
+});
+
+test('a failed queued selection keeps the request, previous recording and history',async()=>{
+  const {service,fake,track}=liveService(), a=client('a');
+  await service.connect(a);
+  await service.action(a,{type:'playTrack',trackId:track.id});
+  service.remember([{...track,id:'another'}]);
+  await service.action(a,{type:'add',trackId:'another'});
+  service.searchTracks.clear();
+  const {state}=service.get(a.ludicord);
+  const request=state.queue[0];
+  state.votes=['b'];
+  fake.play=async()=>{throw Error('Recording unavailable')};
+  await assert.rejects(service.action(a,{type:'playQueued',id:request.id}),/unavailable/);
+  assert.deepEqual(state.queue,[request]);
+  assert.equal(state.current?.id,track.id);
+  assert.equal(state.playing,true);
+  assert.deepEqual(state.recent,[track]);
+  assert.deepEqual(state.votes,['b']);
+});
+
+test('undo is single use, limited to the original DJ and respects queue size and newer priorities',async()=>{
+  const s=new RoomService(accountStore()), a=client('a'), b=client('b');
+  await s.connect(a);
+  await s.connect(b);
+  const r=s.get(a.ludicord);
+  const [first,second,third]=r.state.queue;
+  const undo={type:'undoRemove',id:first.id};
+  await s.action(a,{type:'playNext',id:first.id});
+  await s.action(a,{type:'remove',id:first.id});
+  await assert.rejects(s.action(a,{...undo,id:second.id}),/undone/);
+  r.state.dj='b';
+  await assert.rejects(s.action(b,undo),/undone/);
+  r.state.dj='a';
+  r.state.queue=Array.from({length:500},()=>({...third,id:crypto.randomUUID()}));
+  await assert.rejects(s.action(a,undo),/full/);
+  r.state.queue=[second,third];
+  await s.action(a,{type:'playNext',id:third.id});
+  await s.action(a,undo);
+  assert.deepEqual(r.state.queue,[third,first,second]);
+  assert.equal(third.priority,true);
+  assert.equal(first.priority,undefined);
+  await assert.rejects(s.action(a,undo),/undone/);
+  await s.action(a,{type:'remove',id:first.id});
+  r.removed!.expiresAt=Date.now()-1;
+  await assert.rejects(s.action(a,undo),/undone/);
+});
+
+test('recent songs are bounded, unique and reusable only in their room',async()=>{
+  const {service,track}=liveService(), a=client('a'), b=client('b');
+  await service.connect(a);
+  await service.connect(b);
+  const {state}=service.get(a.ludicord);
+  for(let n=0;n<15;n++){
+    const id='song-'+n;
+    service.remember([{...track,id}]);
+    await service.action(a,{type:'playTrack',trackId:id});
+  }
+  await service.action(a,{type:'playTrack',trackId:'song-9'});
+  assert.equal(state.recent?.length,12);
+  assert.equal(state.recent?.[0].id,'song-9');
+  assert.equal(new Set(state.recent?.map(t=>t.id)).size,12);
+  service.searchTracks.clear();
+  await assert.rejects(service.action(b,{type:'requeue',trackId:'song-0'}),/Search/);
+  await service.action(b,{type:'requeue',trackId:'song-9'});
+  assert.equal(state.queue[0].requestedBy,'b');
+  assert.equal(state.queue[0].track,state.recent?.[0]);
+  const other=new RoomService(accountStore()), c=client('c','other');
+  await other.connect(c);
+  await assert.rejects(other.action(c,{type:'requeue',trackId:'song-9'}),/Search/);
+});
+
+test('room mute survives track changes without changing the saved volume',async()=>{
+  const {service,track,fake,calls}=liveService(), a=client('a');
+  await service.connect(a);
+  const volumes:number[]=[];
+  Object.assign(fake.nodes.players.get('guild')!,{async setGlobalVolume(value:number){volumes.push(value)}});
+  await service.action(a,{type:'volume',volume:37});
+  await service.action(a,{type:'mute',muted:true});
+  await service.action(a,{type:'shuffle'});
+  await service.action(a,{type:'playTrack',trackId:track.id});
+  assert.equal(calls.at(-1),'play:remembered:0');
+  assert.equal((await service.accounts.get('a')).config.volume,37);
+  await service.action(a,{type:'mute',muted:false});
+  assert.deepEqual(volumes,[37,0,37]);
+  await service.action(a,{type:'mute',muted:true});
+  await service.action(a,{type:'volume',volume:81});
+  assert.equal(service.get(a.ludicord).state.muted,false);
+});
+
+test('a failed queue selection in an idle room cannot play twice after a retry',async()=>{
+  const {service,fake,track}=liveService(), a=client('a');
+  await service.connect(a);
+  const {state}=service.get(a.ludicord);
+  const play=fake.play;
+  fake.play=async()=>{throw Error('Lavalink unavailable')};
+  await assert.rejects(service.action(a,{type:'add',trackId:track.id}),/unavailable/);
+  await assert.rejects(service.action(a,{type:'playQueued',id:state.queue[0].id}),/unavailable/);
+  assert.equal(state.current,null);
+  assert.equal(state.queue.length,1);
+  fake.play=play;
+  await service.action(a,{type:'play'});
+  assert.equal(state.current,track);
+  assert.equal(state.queue.length,0);
+});

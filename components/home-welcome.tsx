@@ -15,9 +15,9 @@ export function HomeWelcome({ room, dj, disabled, onPlay, onSearch, onLibrary, o
   const { current, playing, listeners, playbackStatus } = room;
   const busy = playbackStatus === 'loading' || playbackStatus === 'connecting';
   const canStart = dj && (current || room.queue.length > 0);
-  return <section className="room-hero" aria-label="Now playing">
+  return <section className={playing ? "room-hero playing" : "room-hero"} aria-label="Now playing">
     <div className="hero-copy">
-      <span className="hero-status"><Radio />{busy ? 'Connecting' : playbackStatus === 'error' ? 'Playback stopped' :
+      <span className="hero-status">{playing ? <span className="meter active" aria-hidden="true"><i/><i/><i/><i/><i/></span> : <Radio />}{busy ? 'Connecting' : playbackStatus === 'error' ? 'Playback stopped' :
         current ? (playing ? 'Now playing' : 'Paused') : 'Listening room'}</span>
       <h1 dir="auto">{current?.title || 'What are we listening to?'}</h1>
       <div className="hero-artist">

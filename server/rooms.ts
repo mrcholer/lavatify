@@ -1,6 +1,6 @@
 import type { LudicordSession } from 'ludicord/auth';
 import type { LudicordWebSocketClient } from 'ludicord/ws/server';
-import { advanceQueue, catalogue, roomKey, skipThreshold, type RoomSnapshot, type Track, type AlbumCollection, type UserProfile } from '../lib/music';
+import { advanceQueue, recordPlayed, type QueueItem, catalogue, roomKey, skipThreshold, type RoomSnapshot, type Track, type AlbumCollection, type UserProfile } from '../lib/music';
 import { MusicBot } from './bot';
 import {BotPool,type BotLease} from './bot-pool';
 import { fullAlbum, lookupTrack } from './catalogue';
@@ -8,7 +8,8 @@ import { library, users, type UserStore } from './users';
 import { RecordingUnavailableError } from '../lib/playback';
 import {featuredAlbum,isFeaturedAlbum} from './featured-albums';
 
-type Room = { key:string; guild:string; channel:string; clients:Map<string,LudicordWebSocketClient>; state:RoomSnapshot; pending:Promise<unknown>; touched:number; lease?:BotLease; };
+type RemovedRequest = { item: QueueItem; index: number; userId: string; expiresAt: number };
+type Room = { removed?: RemovedRequest; key:string; guild:string; channel:string; clients:Map<string,LudicordWebSocketClient>; state:RoomSnapshot; pending:Promise<unknown>; touched:number; lease?:BotLease; };
 export class RoomService {
   constructor(readonly accounts:UserStore=users){setInterval(()=>this.tick(),1000).unref();}
   private preferencesApplied=new Set<string>();
@@ -42,7 +43,7 @@ export class RoomService {
       const active=(guild:string)=>[...this.rooms.values()].filter(r=>r.guild===guild&&this.pool?.forRoom(r.guild,r.channel)===bot);
       bot.onEnd=(guild,session)=>{for(const r of active(guild))if(r.state.current)void this.serial(r,async()=>{
         if(bot.playback.get(guild)!==session||r.state.current?.id!==session.song.id)return;
-        if(r.state.repeat){
+        if(r.state.repeat && !r.state.queue[0]?.priority){
           try{await this.startTrack(r,r.state.current!);this.publish(r);return;}
           catch(e){if(!(e instanceof RecordingUnavailableError))throw e;}
         }
@@ -52,7 +53,7 @@ export class RoomService {
         if(bot.playback.get(guild)!==session||r.state.current?.id!==session.song.id)return;
         r.state.playing=false;r.state.playbackStatus='loading';r.state.backend='Music source interrupted · finding another recording…';this.publish(r);
         let recovered=false;
-        try{recovered=await bot.recover(guild,session,r.state.volume)}
+        try{recovered=await bot.recover(guild,session,r.state.muted ? 0 : r.state.volume)}
         catch(e){
           if(!(e instanceof RecordingUnavailableError))throw e;
           this.skipped(r,session.song);await this.next(r,true);this.publish(r);return;
@@ -76,7 +77,7 @@ export class RoomService {
     if(r.lease===lease){r.lease=undefined;r.state.bot=null;}
   }
   fail(r:Room,message='Playback interrupted. Try playing again.'){r.state.playing=false;r.state.playbackStatus='error';r.state.backend=message;console.warn('Lavatify playback:',message);this.publish(r)}
-  async refresh(r:Room,observer?:MusicBot){if(!this.live)return;const bot=this.engines().forRoom(r.guild,r.channel)||observer||this.engine();const channel=bot.client.guilds.cache.get(r.guild)?.channels.cache.get(r.channel);if(channel?.isVoiceBased()){r.state.listeners=channel.members.filter(m=>!m.user.bot).map(m=>({id:m.id,name:m.displayName,avatar:m.displayAvatarURL()}));this.chooseDJ(r);if(!r.state.listeners.length){r.state.playing=false;r.state.playbackStatus='idle';r.state.current=null;r.state.queue=[];r.state.votes=[];await this.release(r);r.state.backend='Voice channel empty · bot available for another room';}}}
+  async refresh(r:Room,observer?:MusicBot){if(!this.live)return;const bot=this.engines().forRoom(r.guild,r.channel)||observer||this.engine();const channel=bot.client.guilds.cache.get(r.guild)?.channels.cache.get(r.channel);if(channel?.isVoiceBased()){r.state.listeners=channel.members.filter(m=>!m.user.bot).map(m=>({id:m.id,name:m.displayName,avatar:m.displayAvatarURL()}));this.chooseDJ(r);if(!r.state.listeners.length){r.state.playing=false;r.state.playbackStatus='idle';r.state.current=null;r.state.queue=[];r.removed=undefined;r.state.recent=[];r.state.muted=false;r.state.votes=[];await this.release(r);r.state.backend='Voice channel empty · bot available for another room';}}}
   chooseDJ(r:Room){const active=[...r.clients.values()].map(c=>c.ludicord.user.id);if(!r.state.listeners.some(p=>p.id===r.state.dj)||!active.includes(r.state.dj||''))r.state.dj=active.find(id=>r.state.listeners.some(p=>p.id===id))??null;r.state.votes=r.state.votes.filter(id=>r.state.listeners.some(p=>p.id===id));}
   async connect(client:LudicordWebSocketClient){
     const r=this.get(client.ludicord);r.clients.set(client.id,client);r.touched=Date.now();
@@ -126,7 +127,7 @@ export class RoomService {
     if(!tracks.length)throw new Error('This collection has no songs.');
     if(tracks.length>500||!play&&r.state.queue.length+tracks.length>500)throw new Error('The queue supports up to 500 songs.');
     const entries=tracks.map(track=>({id:crypto.randomUUID(),track,requestedBy:client.ludicord.user.displayName}));
-    if(play){await this.startTrack(r,tracks[0]);r.state.queue=entries.slice(1);}
+    if(play){await this.startTrack(r,tracks[0]);r.state.queue=entries.slice(1);r.removed=undefined;}
     else {r.state.queue.push(...entries);if(!r.state.current)await this.next(r);}
     r.state.activity.unshift(`${client.ludicord.user.displayName} ${play?'played':'queued'} ${tracks.length} songs`);
   }
@@ -171,7 +172,8 @@ export class RoomService {
   async startTrack(r:Room,track:Track,reportFailure=true){
     r.state.current=track;r.state.playing=false;r.state.position=0;r.state.votes=[];r.state.playbackStatus='loading';r.state.backend='Loading your song…';this.publish(r);
     try{
-      if(this.live)await this.engine(r).play(r.guild,r.channel,track,r.state.volume);
+      if(this.live)await this.engine(r).play(r.guild,r.channel,track,r.state.muted ? 0 : r.state.volume);
+      recordPlayed(r.state, track);
       r.state.playing=true;r.state.playbackStatus='playing';r.state.backend=this.live?'Playing in your voice channel':'Local demo · no audio';r.state.updatedAt=Date.now();
     }catch(e){
       if(reportFailure){if(this.restorePlayback(r))this.publish(r);else this.fail(r,e instanceof Error?e.message:undefined);}
@@ -215,18 +217,21 @@ export class RoomService {
       this.publishProfile(userId,await this.accounts.saveAlbum(userId,await featuredAlbum(a.albumId)));return;
     }
     return this.serial(r,async()=>{
+      if(!r.clients.has(client.id)) throw new Error('Reconnect to the room first.');
       if(this.live){await this.assign(r,client.ludicord.user.id);this.chooseDJ(r);}
       if(!r.state.listeners.some(p=>p.id===client.ludicord.user.id))throw new Error('Join the voice channel first.');
       const dj=r.state.dj===client.ludicord.user.id;
-      if(!['add','addAlbum','vote'].includes(kind)&&!dj)throw new Error('Only the room DJ can change playback.');
-      if(this.live&&['play','seek','volume','shuffle','repeat'].includes(kind))this.restorePlayback(r);
+      if(!['add','addAlbum','vote','requeue'].includes(kind)&&!dj)throw new Error('Only the room DJ can change playback.');
+      if(this.live&&['play','seek','volume','mute','shuffle','repeat'].includes(kind))this.restorePlayback(r);
       if(kind==='playAlbum'||kind==='addAlbum'||kind==='playLiked'){
         const tracks=kind==='playLiked'?(await this.accounts.get(userId)).liked:await this.albumFor(userId,a.albumId);
         await this.collection(r,tracks,client,kind!=='addAlbum');
-      }else if(kind==='add'||kind==='playTrack'){
-        if(kind==='add'&&r.state.queue.length>=500)throw new Error('The queue is full.');
+      }else if(kind==='add'||kind==='requeue'||kind==='playTrack'){
+        if(kind!=='playTrack'&&r.state.queue.length>=500)throw new Error('The queue is full.');
         if(typeof a.trackId!=='string')throw new Error('Invalid track.');
-        const track=await this.resolveTrack(a.trackId,userId);
+        const track=kind==='requeue'
+          ? r.state.recent?.find(item => item.id === a.trackId)
+          : await this.resolveTrack(a.trackId,userId);
         if(!track)throw new Error('Search for this track again.');
         if(kind==='playTrack'){await this.startTrack(r,track);r.state.activity.unshift(`${client.ludicord.user.displayName} played ${track.title}`)}
         else{r.state.queue.push({id:crypto.randomUUID(),track,requestedBy:client.ludicord.user.displayName});r.state.activity.unshift(`${client.ludicord.user.displayName} added ${track.title}`);if(!r.state.current)await this.next(r);}
@@ -236,23 +241,75 @@ export class RoomService {
         if(r.state.votes.length>=skipThreshold(r.state.listeners.length))await this.next(r);
       }else if(kind==='play'){
         if(!r.state.current){await this.next(r);r.touched=Date.now();this.publish(r);return;}
-        if(!r.state.current)throw new Error('Add a track to start listening.');
         let nextPlaying=!r.state.playing;
         if(this.live){
           const bot=this.engine(r),player=await bot.player(r.guild,r.channel),session=bot.playback.get(r.guild);
           if(player.track&&session?.phase==='playing'){nextPlaying=session.paused;await bot.pause(r.guild,!nextPlaying);}
           else{await this.startTrack(r,r.state.current);nextPlaying=true;}
         }
+        if(nextPlaying && !this.live)recordPlayed(r.state,r.state.current);
         r.state.playing=nextPlaying;r.state.playbackStatus=nextPlaying?'playing':'paused';r.state.backend=nextPlaying?'Playing in your voice channel':'Paused by the DJ';r.state.updatedAt=Date.now();
       }else if(kind==='next')await this.next(r);
       else if(kind==='seek'){
         if(typeof a.position!=='number'||!Number.isFinite(a.position)||!r.state.current)throw new Error('Invalid playback position.');
         const position=Math.max(0,Math.min(a.position,r.state.current.duration));if(this.live)await this.engine(r).seek(r.guild,position);r.state.position=position;r.state.updatedAt=Date.now();
-      }else if(kind==='remove'||kind==='up'){
-        const i=r.state.queue.findIndex(t=>t.id===a.id);if(i<0)throw new Error('Track no longer in queue.');
-        if(kind==='remove')r.state.queue.splice(i,1);else if(i>0)[r.state.queue[i-1],r.state.queue[i]]=[r.state.queue[i],r.state.queue[i-1]];
+      }else if(kind==='undoRemove'){
+        const removed = r.removed;
+        if (!removed || removed.item.id !== a.id || removed.userId !== userId || removed.expiresAt <= Date.now())
+          throw new Error('This removal can no longer be undone.');
+        if (r.state.queue.length >= 500) throw new Error('The queue is full.');
+        const index = r.state.queue[0]?.priority ? Math.max(1, removed.index) : removed.index;
+        if (index !== 0) delete removed.item.priority;
+        r.state.queue.splice(index, 0, removed.item);
+        r.removed = undefined;
+      }else if(['remove','up','move','playNext','playQueued'].includes(kind)){
+        const queue = r.state.queue;
+        const index = queue.findIndex(item => item.id === a.id);
+        if (index < 0) throw new Error('Track no longer in queue.');
+        const item = queue[index];
+        if (kind === 'remove') {
+          queue.splice(index, 1);
+          r.removed = { item, index, userId, expiresAt: Date.now() + 15000 };
+        } else if (kind === 'playQueued') {
+          // Use the room's copy even after the search cache has expired.
+          const votes = r.state.votes;
+          try {
+            await this.startTrack(r, item.track, false);
+          } catch (error) {
+            if (this.restorePlayback(r)) {
+              r.state.votes = votes;
+              this.publish(r);
+            } else {
+              // The request still belongs to the queue. Retry through next()
+              // so a successful retry cannot also leave it scheduled.
+              r.state.current = null;
+              this.fail(r, error instanceof Error ? error.message : undefined);
+            }
+            throw error;
+          }
+          queue.splice(index, 1);
+          r.state.activity.unshift(`${client.ludicord.user.displayName} played ${item.track.title}`);
+        } else {
+          const target = kind === 'move' ? queue.findIndex(entry => entry.id === a.targetId)
+            : kind === 'up' ? Math.max(0, index - 1) : 0;
+          if (target < 0) throw new Error('The destination request has changed.');
+          // An explicit move across the first slot supersedes a previous Play Next.
+          if (index !== target && (target === 0 || index === 0)) delete queue[0].priority;
+          queue.splice(index, 1);
+          queue.splice(target, 0, item);
+          if (kind === 'playNext') item.priority = true;
+        }
+      }else if(kind==='mute'){
+        // Muting is shared by the room, but never changes the DJ's saved level.
+        if (typeof a.muted !== 'boolean') throw new Error('Invalid mute state.');
+        if (this.live) await this.engine(r).nodes.players.get(r.guild)?.setGlobalVolume(a.muted ? 0 : r.state.volume);
+        r.state.muted = a.muted;
       }else if(kind==='volume'){
-        if(typeof a.volume!=='number'||!Number.isFinite(a.volume))throw new Error('Invalid volume.');const volume=Math.round(Math.min(100,Math.max(0,a.volume)));if(this.live)await this.engine(r).nodes.players.get(r.guild)?.setGlobalVolume(volume);r.state.volume=volume;
+        if(typeof a.volume!=='number'||!Number.isFinite(a.volume))throw new Error('Invalid volume.');
+        const volume=Math.round(Math.min(100,Math.max(0,a.volume)));
+        if(this.live)await this.engine(r).nodes.players.get(r.guild)?.setGlobalVolume(volume);
+        r.state.volume=volume;
+        r.state.muted=false;
       }else if(kind==='repeat')r.state.repeat=!r.state.repeat;
       else if(kind==='shuffle')r.state.shuffle=!r.state.shuffle;
       else throw new Error('Unknown action.');
@@ -263,7 +320,20 @@ export class RoomService {
   searchTracks=new Map<string,Track>();
   remember(tracks:Track[]){for(const t of tracks){this.searchTracks.set(t.id,t);if(this.searchTracks.size>1000)this.searchTracks.delete(this.searchTracks.keys().next().value!);}return tracks}
   tick(){for(const r of this.rooms.values()){
-    if(!this.live&&r.state.playing&&r.state.current){r.state.position+=Date.now()-r.state.updatedAt;r.state.updatedAt=Date.now();if(r.state.position>=r.state.current.duration){if(r.state.repeat)r.state.position=0;else advanceQueue(r.state);}this.publish(r);}
+    if (!this.live && r.state.playing && r.state.current) {
+      const now = Date.now();
+      r.state.position += now - r.state.updatedAt;
+      r.state.updatedAt = now;
+      if (r.state.position >= r.state.current.duration) {
+        if (r.state.repeat && !r.state.queue[0]?.priority) r.state.position = 0;
+        else {
+          advanceQueue(r.state);
+          if (r.state.current) recordPlayed(r.state, r.state.current);
+          else r.state.playbackStatus = 'idle';
+        }
+      }
+      this.publish(r);
+    }
     if(!r.clients.size&&!r.state.playing&&Date.now()-r.touched>300000&&!this.pruning.has(r.key)){
       this.pruning.add(r.key);
       void this.serial(r,async()=>{
